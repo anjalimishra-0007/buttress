@@ -758,15 +758,23 @@ class TestPublicInterfaceContract:
         assert "internal_secret_func" in res.findings[0].message
 
     def test_exclusive_public_interface_rejects_direct_submodule_imports(self) -> None:
-        """exclusive=True rejects symbol-less import pkg.internal while allowing listed public symbols."""
+        """exclusive=True rejects both symbol-less and public-symbol imports from internal submodules."""
         loc = SourceLocation(Path("src/caller.py"), 5, 0)
         stmts = [
-            # Allowed: public symbol imported from submodule or package facade
+            # Allowed: public symbol imported from package facade
+            ImportStatement(
+                source_module="myapp.caller",
+                target_module="myapp.api",
+                imported_symbol="PublicService",
+                location=loc,
+                kind=ImportKind.FROM,
+            ),
+            # Disallowed under exclusive=True: public symbol imported directly from internal submodule
             ImportStatement(
                 source_module="myapp.caller",
                 target_module="myapp.api.internal",
                 imported_symbol="PublicService",
-                location=loc,
+                location=SourceLocation(Path("src/caller.py"), 6, 0),
                 kind=ImportKind.FROM,
             ),
             # Disallowed under exclusive=True: symbol-less direct submodule import
@@ -787,9 +795,11 @@ class TestPublicInterfaceContract:
         )
         res_excl = excl_contract.evaluate(graph)
         assert not res_excl.passed
-        assert len(res_excl.findings) == 1
-        assert res_excl.findings[0].id == "exclusive_interface_breach_myapp.caller_myapp.api.helpers"
-        assert "Import from 'myapp.api'" in (res_excl.findings[0].guidance or "")
+        assert {f.id for f in res_excl.findings} == {
+            "exclusive_interface_breach_myapp.caller_myapp.api.internal",
+            "exclusive_interface_breach_myapp.caller_myapp.api.helpers",
+        }
+        assert all("Import from 'myapp.api'" in (f.guidance or "") for f in res_excl.findings)
 
         non_excl_contract = PublicInterfaceContract(
             name="ApiNonExclusiveInterface",
@@ -1079,3 +1089,69 @@ class TestContractRegistry:
             "independence_a_b",
             "unmatched_ignore_a -> a",
         ]
+
+
+def test_exclusive_interface_blocks_public_symbol_from_internal_submodule():
+    from buttress.contracts.module_policy import ModulePolicy, ModulePolicyContract
+    from buttress.domain.import_statement import ImportKind, ImportStatement
+
+    graph = DependencyGraph.from_import_statements(
+        [
+            ImportStatement(
+                source_module="client",
+                target_module="pkg.internal",
+                kind=ImportKind.FROM,
+                imported_symbol="pub_fn",
+                location=SourceLocation(Path("client.py"), 1, 0),
+            ),
+            ImportStatement(
+                source_module="good_client",
+                target_module="pkg",
+                kind=ImportKind.FROM,
+                imported_symbol="pub_fn",
+                location=SourceLocation(Path("good_client.py"), 1, 0),
+            ),
+        ],
+        extra_nodes={"pkg"},
+    )
+
+    pi_res = PublicInterfaceContract(
+        name="PI",
+        module_path="pkg",
+        public_interface=["pub_fn"],
+        exclusive=True,
+    ).evaluate(graph)
+    assert [f.id for f in pi_res.findings] == ["exclusive_interface_breach_client_pkg.internal"]
+
+    pi_exposed = PublicInterfaceContract(
+        name="PI",
+        module_path="pkg",
+        public_interface=["pub_fn", "internal"],
+        exclusive=True,
+    ).evaluate(graph)
+    assert pi_exposed.findings == ()
+
+    mp_res = ModulePolicyContract(
+        name="MP",
+        policies=[
+            ModulePolicy(
+                path="pkg",
+                public_interface=["pub_fn"],
+                exclusive_interface=True,
+            )
+        ],
+    ).evaluate(graph)
+    assert [f.id for f in mp_res.findings] == ["exclusive_interface_client_pkg.internal"]
+
+    mp_exposed = ModulePolicyContract(
+        name="MP",
+        policies=[
+            ModulePolicy(
+                path="pkg",
+                public_interface=["pub_fn", "pkg.internal"],
+                exclusive_interface=True,
+            )
+        ],
+    ).evaluate(graph)
+    assert mp_exposed.findings == ()
+
