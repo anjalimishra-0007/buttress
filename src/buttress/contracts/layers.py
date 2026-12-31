@@ -325,7 +325,8 @@ class LayersContract(BaseContract):
                             node_to_idx[node] = layer.index
                             node_container[node] = container
 
-            if plane.exhaustive:
+        if plane.exhaustive:
+            for container in plane.containers or ("",):
                 self._collect_exhaustive_findings(
                     container=container,
                     all_nodes=all_nodes,

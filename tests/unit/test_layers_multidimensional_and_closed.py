@@ -279,3 +279,17 @@ def test_layer_findings_sorted_by_source_then_target(layered):
     assert [f.import_chain for f in result.findings] == [
         (src, tgt) for src in ("a", "m", "z") for tgt in ("b", "y")
     ]
+
+
+def test_exhaustive_nested_containers_populated_before_check():
+    graph = DependencyGraph(
+        nodes={"pkg", "pkg.a", "pkg.b", "pkg.sub", "pkg.sub.a"},
+        edges={},
+    )
+    result = LayersContract(
+        "N",
+        layers=["a", "b"],
+        containers=["pkg", "pkg.sub"],
+        exhaustive=True,
+    ).evaluate(graph)
+    assert not any(f.id == "unassigned_layer_pkg.sub" for f in result.findings)

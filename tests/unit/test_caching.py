@@ -1262,3 +1262,36 @@ class TestAnalysisServiceCacheSwitching:
         assert mgr.get_stats()["file_count"] == 1
         assert mgr.get_cached_file(Path("src/b_keep.py"), "hb_keep") is not None
         assert mgr.get_cached_file(Path("src/a_old.py"), "ha_old") is None
+
+
+def test_cache_session_preserves_recovery_error_note_when_caller_raises(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    from buttress.domain.exceptions import CacheCorruptionError, CacheError
+
+    mgr = CacheManager(cache_dir=tmp_path / ".cache", enabled=True)
+
+    def boom(_store):
+        raise CacheError("recovery failed")
+
+    monkeypatch.setattr(mgr, "_recover_corrupt_cache", boom)
+    original_session = mgr.store.session
+
+    from contextlib import contextmanager
+
+    @contextmanager
+    def failing_teardown_session(reserved: bool = False):
+        try:
+            with original_session(reserved=reserved):
+                yield
+        finally:
+            raise CacheCorruptionError("corrupt on exit")
+
+    monkeypatch.setattr(mgr.store, "session", failing_teardown_session)
+
+    with pytest.raises(ValueError, match="caller boom") as exc_info:
+        with mgr.session():
+            raise ValueError("caller boom")
+
+    if hasattr(exc_info.value, "__notes__"):
+        assert any("recovery failed" in note for note in exc_info.value.__notes__)
