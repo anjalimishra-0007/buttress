@@ -1079,3 +1079,34 @@ class TestContractRegistry:
             "independence_a_b",
             "unmatched_ignore_a -> a",
         ]
+
+
+def test_ignore_rule_matching_is_case_sensitive() -> None:
+    from buttress.contracts.base import IgnoreRule
+
+    assert not IgnoreRule("pkg.API -> pkg.DB").matches_edge("pkg.api", "pkg.db")
+    assert IgnoreRule("pkg.API -> pkg.DB").matches_edge("pkg.API", "pkg.DB")
+
+
+def test_declarative_ownership_ignore_does_not_match_allowed_edge() -> None:
+    from buttress.contracts.declarative import DeclarativeContract
+
+    graph = DependencyGraph.from_import_statements(
+        [
+            ImportStatement(
+                source_module="svc.a",
+                target_module="svc.b",
+                location=SourceLocation(Path("svc/a.py"), 1, 0),
+                kind=ImportKind.DIRECT,
+            )
+        ]
+    )
+    res = DeclarativeContract(
+        name="ownership",
+        capability="module_ownership",
+        ownership_map={"svc.a": "team_a", "svc.b": "team_b"},
+        allowed_cross_boundary=["team_a -> team_b"],
+        disallow_cross_boundary=True,
+        ignore_imports=["svc.a -> svc.b"],
+    ).evaluate(graph)
+    assert [f.id for f in res.findings] == ["unmatched_ignore_svc.a -> svc.b"]
