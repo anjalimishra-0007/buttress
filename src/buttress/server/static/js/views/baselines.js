@@ -36,6 +36,7 @@ export async function renderBaselines(container, { isStale }) {
   let statusData = null;
   let diffData = null;
   let activeTab = "drift";
+  let activeBaselineFile = store.get().project?.baseline_file || "baseline file";
 
   function renderContent() {
     const host = document.getElementById("baseline-tab-content");
@@ -154,6 +155,7 @@ export async function renderBaselines(container, { isStale }) {
       if (isStale()) return;
 
       const baselineFileLabel = statusData.baseline_file || store.get().project?.baseline_file || "baseline file";
+      activeBaselineFile = baselineFileLabel;
       const subtitleEl = document.getElementById("baseline-page-subtitle");
       if (subtitleEl) {
         subtitleEl.textContent = `Track newly introduced architectural drift against grandfathered legacy violations in ${baselineFileLabel}.`;
@@ -203,10 +205,9 @@ export async function renderBaselines(container, { isStale }) {
   }
 
   document.getElementById("btn-snapshot-baseline").addEventListener("click", async () => {
-    const baselineFileLabel = store.get().project?.baseline_file || "baseline file";
     const ok = await openConfirmModal({
       title: "Snapshot Architecture Baseline",
-      bodyHtml: `Save all currently active violations as the grandfathered baseline in <code>${escapeHtml(baselineFileLabel)}</code>?`,
+      bodyHtml: `Save all currently active violations as the grandfathered baseline in <code>${escapeHtml(activeBaselineFile)}</code>?`,
       confirmLabel: "Write Baseline",
     });
     if (!ok) return;
