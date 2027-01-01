@@ -281,6 +281,37 @@ def test_layer_findings_sorted_by_source_then_target(layered):
     ]
 
 
+def test_ignore_imports_does_not_match_non_violating_layer_edges():
+    graph = DependencyGraph.from_import_statements(
+        [
+            _make_stmt("pkg.api", "pkg.api"),
+            _make_stmt("pkg.api", "pkg.service"),
+        ],
+        extra_nodes={"pkg.repo"},
+    )
+    result = LayersContract(
+        "L",
+        layers=["pkg.api", "pkg.service", "pkg.repo"],
+        ignore_imports=["pkg.api -> pkg.api", "pkg.api -> pkg.service"],
+    ).evaluate(graph)
+    assert len(result.findings) == 2
+    assert all(f.id.startswith("unmatched_ignore_") for f in result.findings)
+
+
+def test_ignore_imports_suppresses_actual_layer_breach():
+    graph = DependencyGraph.from_import_statements(
+        [_make_stmt("pkg.repo", "pkg.api")],
+        extra_nodes={"pkg.service"},
+    )
+    result = LayersContract(
+        "L",
+        layers=["pkg.api", "pkg.service", "pkg.repo"],
+        ignore_imports=["pkg.repo -> pkg.api"],
+    ).evaluate(graph)
+    assert result.passed
+    assert result.findings == ()
+
+
 def test_exhaustive_nested_containers_populated_before_check():
     graph = DependencyGraph(
         nodes={"pkg", "pkg.a", "pkg.b", "pkg.sub", "pkg.sub.a"},
